@@ -39,7 +39,7 @@ In an earlier experiment on a synthetic company wiki, RFT then GRPO beat RFT alo
 |---|---|---|
 | Model | Qwen2.5-3B / 7B (base and instruct) | Qwen3-1.7B |
 | Training | full fine-tuning, PPO or GRPO, ~1,000 steps | LoRA, GRPO, ≤120 steps |
-| Index | flat E5 index (64.6 GB) | the same vectors, compressed to IVF-PQ, top 50 candidates re-scored exactly with float16 copies; agreement with the flat index is measured in `data/index/report.json` |
+| Index | flat E5 index (64.6 GB) | the same vectors, compressed to IVF-PQ (2.3 GB), top 50 candidates re-scored exactly with float16 copies. On 500 NQ test questions the top 3 match the flat index's top 3 for 97.3% of passages, and the top 1 matches for 97.8% (nprobe 512, efSearch 1024, 3.3 ms per query on CPU) |
 | Tool format | `<search>` tags | Qwen3's native tool calls |
 | Eval size | full test/dev sets | a fixed random 1,000 questions per benchmark (all 125 of Bamboogle), the same for every model |
 | Hardware | 8 × H100 | one 16 GB laptop RTX 4090 |

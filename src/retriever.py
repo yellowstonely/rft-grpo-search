@@ -124,7 +124,7 @@ class Encoder:
 class Retriever:
     """Query -> top-k passages, with an LRU cache (GRPO groups repeat the same queries a lot)."""
 
-    def __init__(self, index_path, corpus_folder, nprobe=256, threads=None, cache=200_000, vectors=None, cand=50, ef=0):
+    def __init__(self, index_path, corpus_folder, nprobe=512, threads=None, cache=200_000, vectors=None, cand=50, ef=0):
         import faiss  # the index
         if threads:
             faiss.omp_set_num_threads(threads)
@@ -215,7 +215,7 @@ if __name__ == "__main__":
     p.add_argument("--vectors", default="data/index/vectors_f16.npy")  # exact vectors for re-ranking ("" = off)
     p.add_argument("--cand", type=int, default=50)  # candidates to re-rank
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--nprobe", type=int, default=256)  # IVF lists per query
+    p.add_argument("--nprobe", type=int, default=512)  # IVF lists per query (97% top-3 agreement with exact search)
     p.add_argument("--ef", type=int, default=0)  # HNSW efSearch for the centroid search (0 = 2 x nprobe)
     p.add_argument("--threads", type=int, default=16)  # CPU threads (leave some for the trainer)
     p.add_argument("--q", default="who wrote the song hey jude")  # for `query`
