@@ -15,13 +15,15 @@ p = argparse.ArgumentParser()
 p.add_argument("--out", default="data/corpus")
 p.add_argument("--repo", default="datasets/PeterJinGo/wiki-18-corpus/wiki-18.jsonl.gz")  # path on the Hub
 p.add_argument("--limit", type=int, default=None)  # stop early (smoke test)
+p.add_argument("--local", default=None)  # a downloaded wiki-18.jsonl.gz instead of streaming
 args = p.parse_args()
 
 from huggingface_hub import HfFileSystem  # streaming reads from the Hub
 
 
 def passages():
-    with HfFileSystem().open(args.repo, "rb", block_size=16 << 20) as raw, gzip.GzipFile(fileobj=raw) as gz:
+    src = open(args.local, "rb") if args.local else HfFileSystem().open(args.repo, "rb", block_size=16 << 20)
+    with src as raw, gzip.GzipFile(fileobj=raw) as gz:
         first = None  # id of line 0 (ids are consecutive; the index row is the line number)
         for n, line in enumerate(gz):
             d = json.loads(line)  # {"id": "0", "contents": "\"Title\"\ntext"}

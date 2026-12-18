@@ -1,6 +1,6 @@
 """Compress Search-R1's flat E5 index (64.6 GB, 21M x 768 float32) into IVF-PQ, streaming it once from Hugging Face.
 
-The flat index never touches the disk. Steps:
+By default the flat index never touches the disk; with --local-dir it is read from a downloaded copy. Steps:
   1. Read the FAISS header and check it is a flat inner-product index of 768-d vectors.
   2. Train OPQ + IVF + PQ on vectors sampled from random places in the file (range requests).
   3. Stream every vector in order and add it. In the same pass, compute the EXACT top-10 of a set of probe
@@ -21,6 +21,7 @@ import numpy as np  # vectors
 p = argparse.ArgumentParser()
 p.add_argument("--out", default="data/index")
 p.add_argument("--repo", default="datasets/PeterJinGo/wiki-18-e5-index")  # Hub folder
+p.add_argument("--local-dir", default=None)  # read the pieces from this folder (hf download) instead of streaming
 p.add_argument("--parts", default="part_aa,part_ab")  # `split` pieces of e5_Flat.index, in order
 p.add_argument("--factory", default="OPQ96,IVF32768_HNSW32,PQ96")  # about 96 bytes per passage
 p.add_argument("--train", type=int, default=1_000_000)  # training vectors
@@ -39,8 +40,12 @@ from huggingface_hub import HfFileSystem  # range reads from the Hub
 
 faiss.omp_set_num_threads(args.threads)
 os.makedirs(args.out, exist_ok=True)
-fs = HfFileSystem()
-parts = [f"{args.repo}/{x}" for x in args.parts.split(",")]
+if args.local_dir:  # already downloaded: same API, local files
+    import fsspec
+    fs, root = fsspec.filesystem("file"), args.local_dir
+else:
+    fs, root = HfFileSystem(), args.repo
+parts = [f"{root}/{x}" for x in args.parts.split(",")]
 sizes = [fs.size(x) for x in parts]  # bytes per piece
 starts = np.cumsum([0] + sizes)  # where each piece begins in the whole file
 
