@@ -1,5 +1,7 @@
 """Two no-training baselines in the same format as eval.py: direct answer (no search) and RAG (the top 3
-passages for the question itself, retrieved once, put in the prompt).
+passages for the question itself, retrieved once, put in the prompt). Without tools, Qwen3-1.7B usually ignores
+the <answer> format and answers bare, so a reply without the tag is scored on its first line (generous to the
+baselines; the agent arms get no such fallback).
 
     flock /tmp/gpu.lock python3 src/baselines.py --model Qwen/Qwen3-1.7B
 """
@@ -43,8 +45,11 @@ for mode in ("direct", "rag"):
         S = []
         with open(f"results/episodes/{mode}/{name}.jsonl", "w") as fh:
             for q, o in zip(qs, outs):
-                pred = extract_answer(o.outputs[0].text)
-                s = {"id": q["id"], "correct": exact_match(pred, q["golden_answers"]), "pred": pred}
+                text = o.outputs[0].text
+                pred = extract_answer(text)  # the tag, if it wrote one
+                if pred is None and text.strip():  # without tools Qwen3 often answers bare ("Albert Einstein"):
+                    pred = text.strip().splitlines()[0].strip()  # take its first line, so the baseline is not scored on format
+                s = {"id": q["id"], "correct": exact_match(pred, q["golden_answers"]), "pred": pred, "tagged": "<answer>" in text.lower(), "output": text}
                 S.append(s)
                 fh.write(json.dumps(s) + "\n")
         row[f"em_{name}"] = round(100 * sum(s["correct"] for s in S) / len(S), 1)
