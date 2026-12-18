@@ -124,13 +124,17 @@ class Encoder:
 class Retriever:
     """Query -> top-k passages, with an LRU cache (GRPO groups repeat the same queries a lot)."""
 
-    def __init__(self, index_path, corpus_folder, nprobe=64, threads=None, cache=200_000, vectors=None, cand=50):
+    def __init__(self, index_path, corpus_folder, nprobe=256, threads=None, cache=200_000, vectors=None, cand=50, ef=0):
         import faiss  # the index
         if threads:
             faiss.omp_set_num_threads(threads)
         self.index = faiss.read_index(index_path)  # IVF-PQ (or flat, for tests)
         try:
-            faiss.extract_index_ivf(self.index).nprobe = nprobe  # IVF lists searched per query
+            ivf = faiss.extract_index_ivf(self.index)
+            ivf.nprobe = nprobe  # IVF lists searched per query
+            q = faiss.downcast_index(ivf.quantizer)
+            if hasattr(q, "hnsw"):
+                q.hnsw.efSearch = max(q.hnsw.efSearch, ef or 2 * nprobe)  # the centroid search must find nprobe good lists
         except Exception:
             pass  # flat index: nothing to set
         self.corpus = Corpus(corpus_folder)  # passages
@@ -211,11 +215,12 @@ if __name__ == "__main__":
     p.add_argument("--vectors", default="data/index/vectors_f16.npy")  # exact vectors for re-ranking ("" = off)
     p.add_argument("--cand", type=int, default=50)  # candidates to re-rank
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--nprobe", type=int, default=64)  # IVF lists per query
+    p.add_argument("--nprobe", type=int, default=256)  # IVF lists per query
+    p.add_argument("--ef", type=int, default=0)  # HNSW efSearch for the centroid search (0 = 2 x nprobe)
     p.add_argument("--threads", type=int, default=16)  # CPU threads (leave some for the trainer)
     p.add_argument("--q", default="who wrote the song hey jude")  # for `query`
     a = p.parse_args()
     if a.cmd == "query":  # one-off check through a running server
         print(format_passages(Client(f"http://127.0.0.1:{a.port}/search").search([a.q])[0]))
     else:
-        serve(Retriever(a.index, a.corpus, nprobe=a.nprobe, threads=a.threads, vectors=a.vectors, cand=a.cand), a.port)
+        serve(Retriever(a.index, a.corpus, nprobe=a.nprobe, threads=a.threads, vectors=a.vectors, cand=a.cand, ef=a.ef), a.port)
