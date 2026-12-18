@@ -21,8 +21,12 @@ stage() { local name=$1; shift; if [ -e "runs/.done_$name" ]; then echo "skip $n
 
 # 1. data, corpus, index (CPU and network; no GPU)
 stage data "$RETR_PY" src/data.py
-stage corpus "$RETR_PY" src/build_corpus.py --out data/corpus
-stage index "$RETR_PY" src/build_index.py --out data/index --probes data/eval/nq.jsonl $( [ -e data/index/state.json ] && echo --resume )
+# Optional: download first (hf download ... --local-dir data/raw/...) and the builders read the copies; else they stream.
+RAW_CORPUS=data/raw/wiki-18-corpus/wiki-18.jsonl.gz
+RAW_INDEX=data/raw/wiki-18-e5-index
+stage corpus "$RETR_PY" src/build_corpus.py --out data/corpus $( [ -e $RAW_CORPUS ] && echo --local $RAW_CORPUS )
+stage index "$RETR_PY" src/build_index.py --out data/index --probes data/eval/nq.jsonl \
+  $( [ -e $RAW_INDEX/part_ab ] && echo --local-dir $RAW_INDEX ) $( [ -e data/index/state.json ] && echo --resume )
 
 # 2. retriever server (CPU), left running in the background
 if ! curl -s -o /dev/null -X POST -d '{"queries":["x"],"k":1}' "$RETRIEVER_URL"; then
