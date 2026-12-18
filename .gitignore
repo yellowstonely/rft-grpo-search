@@ -1,0 +1,7 @@
+data/
+runs/
+logs/
+smoke/
+results/episodes/
+__pycache__/
+*.pyc

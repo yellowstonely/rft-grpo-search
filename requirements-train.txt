@@ -1,0 +1,3 @@
+# tested with: torch 2.14, transformers 5.22, trl 1.19.0, peft 0.22, vllm 0.34, datasets 5.2
+trl[vllm,peft]==1.19.0
+datasets
