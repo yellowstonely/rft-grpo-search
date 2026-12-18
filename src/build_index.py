@@ -48,8 +48,8 @@ starts = np.cumsum([0] + sizes)  # where each piece begins in the whole file
 class Reader:
     """Reads byte ranges of the concatenated pieces, reopening a piece after a network error."""
 
-    def __init__(self):
-        self.handles = {}
+    def __init__(self, block_size=64 << 20):
+        self.handles, self.block_size = {}, block_size  # bytes fetched per request (fsspec read-ahead)
 
     def read(self, off, n):
         out = b""
@@ -59,7 +59,7 @@ class Reader:
             for attempt in range(8):
                 try:
                     if k not in self.handles:
-                        self.handles[k] = fs.open(parts[k], "rb", block_size=64 << 20)
+                        self.handles[k] = fs.open(parts[k], "rb", block_size=self.block_size)
                     h = self.handles[k]
                     h.seek(int(off - starts[k]))
                     data = h.read(take)
@@ -76,7 +76,8 @@ class Reader:
         return out
 
 
-R = Reader()
+R = Reader()  # sequential streaming: large read-ahead
+S = Reader(block_size=8 << 20)  # random training samples: small read-ahead, or each sample would fetch 64 MB
 head = R.read(0, 45)  # fourcc, d, ntotal, 2 dummies, is_trained, metric, vector length
 fourcc = head[:4]
 d, ntotal, _, _, _, metric = struct.unpack("<iqqq?i", head[4:37])
@@ -88,9 +89,9 @@ N = min(ntotal, args.limit or ntotal)  # vectors to add
 f16_path = os.path.join(args.out, "vectors_f16.npy")  # exact vectors (float16) for re-ranking the IVF-PQ candidates
 
 
-def vectors(i, n):
+def vectors(i, n, reader=R):
     """Vectors i..i+n as a float32 array (n, d)."""
-    return np.frombuffer(R.read(45 + 4 * d * i, 4 * d * n), dtype="<f4").reshape(n, d)
+    return np.frombuffer(reader.read(45 + 4 * d * i, 4 * d * n), dtype="<f4").reshape(n, d)
 
 
 # probe queries: real questions, embedded with the same E5 encoder the retriever uses
@@ -107,10 +108,10 @@ if args.resume and os.path.exists(state_path):
     print("resuming at", pos, flush=True)
 else:
     rng = np.random.default_rng(0)
-    seg = 500  # consecutive vectors per random read
+    seg = 2000  # consecutive vectors per random read (6 MB)
     picks = np.sort(rng.choice(ntotal // seg, size=args.train // seg, replace=False))  # random segments
     t = time.time()
-    X = np.concatenate([vectors(int(s) * seg, seg) for s in picks])  # training sample
+    X = np.concatenate([vectors(int(s) * seg, seg, S) for s in picks])  # training sample
     print(f"sampled {len(X):,} training vectors in {time.time() - t:.0f} s", flush=True)
     index = faiss.index_factory(d, args.factory, faiss.METRIC_INNER_PRODUCT)
     t = time.time()
