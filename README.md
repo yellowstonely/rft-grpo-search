@@ -1,6 +1,8 @@
 # RFT then GRPO for a Wikipedia search agent
 
-**Status: experiment running. No results yet.** This README states the question, the setup and what will count as an answer before the numbers exist. The results section is filled in from `results/RESULTS.md` when the runs finish, whatever they show.
+**Result (3 seeds, Qwen3-1.7B, LoRA, one 16 GB laptop GPU):** RFT then GRPO beats RFT alone by **+1.9** exact-match points (95% CI +1.2 to +2.6) and GRPO from the untuned model by **+2.9** (+2.3 to +3.5), averaged over NQ, HotpotQA, 2WikiMultiHopQA, MuSiQue and Bamboogle. Both differences hold in every seed. But the best agent only **ties plain RAG** (+0.1, CI −1.2 to +1.3), and no arm learned to search more than once per question.
+
+The question, the arms and the pass rule below were written before the runs; the results section was added after them, unchanged in its criteria.
 
 ## Question
 
@@ -63,7 +65,49 @@ So the published numbers are context, not a like-for-like comparison. The compar
 
 ## Results
 
-Pending.
+Exact match (%), 1,000 fixed questions per benchmark (Bamboogle: all 125), greedy decoding. Trained arms: mean ± standard deviation over 3 seeds.
+
+| | NQ | HotpotQA | 2Wiki | MuSiQue | Bamboogle | **avg** |
+|---|---|---|---|---|---|---|
+| No search (direct answer) | 8.5 | 7.8 | 19.2 | 1.4 | 2.4 | 7.9 |
+| RAG (top 3 for the question, once) | 34.6 | 23.9 | 21.7 | 3.4 | 8.0 | 18.3 |
+| Search agent, no training | 29.7 | 15.4 | 8.9 | 2.0 | 6.4 | 12.5 |
+| GRPO | 33.8 ± 0.6 | 20.3 ± 0.6 | 13.7 ± 0.2 | 3.3 ± 0.4 | 6.7 ± 0.9 | 15.5 ± 0.5 |
+| RFT | 34.4 ± 0.2 | 21.1 ± 0.4 | 17.9 ± 0.9 | 3.1 ± 0.2 | 6.1 ± 0.5 | 16.5 ± 0.4 |
+| **RFT then GRPO** | **36.5 ± 0.4** | **24.7 ± 0.4** | **20.1 ± 1.6** | **3.6 ± 0.0** | **7.2 ± 0.8** | **18.4 ± 0.3** |
+
+Average per seed (seeds 1 / 2 / 3): RFT then GRPO 18.4 / 18.8 / 18.1; RFT 16.1 / 16.9 / 16.6; GRPO 15.1 / 16.0 / 15.5.
+
+### Against the pre-registered rule
+
+| Claim | Paired difference (avg EM) | 95% bootstrap CI | Per seed | Verdict |
+|---|---|---|---|---|
+| RFT then GRPO helps over RFT | +1.9 | [+1.2, +2.6] | +2.3, +1.9, +1.5 | **holds** |
+| RFT is needed (RFT then GRPO over GRPO) | +2.9 | [+2.3, +3.5] | +3.3, +2.8, +2.6 | **holds** |
+| RFT then GRPO over plain RAG | +0.1 | [−1.2, +1.3] | | **tie** |
+
+Per benchmark, the gains over RFT are clear on NQ (+2.2), HotpotQA (+3.6) and 2Wiki (+2.2); on MuSiQue (+0.5) and Bamboogle (+1.1, 125 questions) they are inside the noise. Per-seed McNemar tests and every other pair are in [`results/RESULTS.md`](results/RESULTS.md).
+
+### What the agents actually learned
+
+- **The answer format, first.** The untrained agent ends 2-21% of episodes without an answer (it runs out of budget or never closes `<answer>`). RFT and GRPO both bring that to about 0. This is most of RFT's +4.0 over the untrained agent.
+- **Better single queries.** GRPO raised how often a gold answer appears in the retrieved passages (NQ 62% → 67-68%, HotpotQA 34% → 37-38% from RFT).
+- **Not multi-hop search.** Every arm searches 1.00-1.18 times per question on every benchmark, the untrained one included. With one search, multi-hop questions (MuSiQue, Bamboogle, much of 2Wiki) stay near the floor. That is why the best agent only matches retrieve-once RAG.
+- **GRPO from the untuned model trains on the same signal but transfers less.** Its training reward rose more (0.51-0.71 → 0.72-0.80) than RFT then GRPO's, yet it scored 2.9 points lower on the benchmarks, most of it on 2Wiki (−6.4).
+- **The pass-rate pools ran dry.** By the last steps, 45-73% of 16-episode groups were all right or all wrong (from 8-33% at the start). See [`results/grpo_training.md`](results/grpo_training.md).
+
+### Limits
+
+- One model (Qwen3-1.7B), LoRA rank 32, 120 GRPO steps. Search-R1 trains full models for about 1,000 steps; longer or larger runs may change the gaps.
+- The comparison with RAG is not apples to apples in its favour or ours: RAG replies were scored on their first line when the `<answer>` tag was missing (Qwen3 answers bare without tools; over 99% of RAG replies had no tag), while the agent arms get no such fallback.
+- The three RFT seeds share one set of sampled episodes; seeds vary data order and LoRA initialisation only.
+- Evaluation uses fixed 1,000-question subsets, not the full dev/test sets.
+- The index is a compressed copy of Search-R1's: its top 3 agree with the flat index on 97.3% of passages (measured on 500 NQ questions).
+- Against Search-R1's Qwen2.5-3B instruct model (34.1 / 32.4 / 31.9 / 10.3 / 26.4), our 1.7B agent is ahead on NQ and well behind on the multi-hop sets, again because it never searches twice.
+
+### What would test the multi-hop gap next
+
+An arm whose RFT data keeps only correct episodes with two or more searches on multi-hop questions (or a reward that does not punish an extra search), to see whether GRPO can then build on a second hop.
 
 ## Reproduce
 
@@ -74,7 +118,9 @@ TRAIN_PY=~/venvs/grpo/bin/python RETR_PY=~/venvs/retr/bin/python bash scripts/ru
 python3 -m pytest -q tests                                  # CPU tests, no downloads
 ```
 
-Disk: about 45 GB (corpus 5-6 GB, compressed index about 2 GB, float16 vectors 32 GB, models). RAM: the retriever needs about 4 GB. The flat index is streamed from Hugging Face once and never stored.
+Disk: about 45 GB (corpus 5 GB, compressed index 2.3 GB, float16 vectors 32 GB, models), plus 66 GB if you download the raw corpus and flat index first instead of streaming them. RAM: the retriever needs about 4 GB.
+
+Time on a laptop RTX 4090 (16 GB): index build about 50 min on CPU; one seed of all three arms about 3 h 20 min (RFT 33 min, each GRPO run about 70 min, each eval about 4-5 min); everything about 10.5 GPU-hours.
 
 ## Files
 
@@ -90,6 +136,8 @@ Disk: about 45 GB (corpus 5-6 GB, compressed index about 2 GB, float16 vectors 3
 | `src/train_sft.py`, `src/train_grpo.py` | RFT and GRPO (TRL 1.19, LoRA, vLLM colocated) |
 | `src/eval.py`, `src/baselines.py` | exact match per benchmark; per-question outcomes for paired tests |
 | `src/stats.py`, `src/paired.py` | results table, paired bootstrap and McNemar tests |
+| `src/index_check.py` | index agreement with exact search over a grid of nprobe / efSearch / candidates |
+| `results/` | `RESULTS.md` (tables and tests), `evals.jsonl` (every eval row), `grpo_training.md` (training diagnostics, index agreement) |
 
 ## License
 
