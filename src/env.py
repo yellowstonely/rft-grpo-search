@@ -13,13 +13,24 @@ SYSTEM = ("Answer the question. You can search Wikipedia with the search tool as
           "a date, a number or a short phrase.")
 
 
-def make_prompt(question):
+# Used only while sampling RFT data for the multi-search arm (rft_sample.py --sample-system multi). The episodes
+# it produces are saved under the plain SYSTEM prompt above, so the fine-tuned model must search more than once
+# without being told to (context distillation).
+SYSTEM_MULTI = ("Answer the question by searching Wikipedia with the search tool. Each search returns the top 3 "
+                "passages. Search more than once before you answer: if the question involves more than one person, "
+                "place, work or event, search for each one separately; if the first passages leave out a detail, "
+                "search again for that detail. Use what one search tells you (for example a name) in the next query. "
+                "When you know the answer, reply with only the answer inside <answer> and </answer>, for example "
+                "<answer> Beijing </answer>. The answer should be short: a name, a date, a number or a short phrase.")
+
+
+def make_prompt(question, system=SYSTEM):
     """Chat messages for one question."""
     q = question.strip()
     q = q[0].upper() + q[1:] if q else q  # NQ questions are lowercase
     if not q.endswith("?"):
         q += "?"
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": q}]
+    return [{"role": "system", "content": system}, {"role": "user", "content": q}]
 
 
 class SearchEnv:
