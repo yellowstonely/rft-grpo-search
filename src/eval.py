@@ -21,10 +21,11 @@ p.add_argument("--n", type=int, default=1000)  # questions per benchmark (0 = al
 p.add_argument("--budget", type=int, default=3072)  # max_completion_length, as in training
 p.add_argument("--max-calls", type=int, default=4)
 p.add_argument("--backend", default="vllm")
+p.add_argument("--mem", type=float, default=0.6)  # vLLM GPU memory share
 p.add_argument("--cpu", action="store_true")
 args = p.parse_args()
 
-be, rd = load(args.model, args.backend, args.cpu, max_len=args.budget + 1024)
+be, rd = load(args.model, args.backend, args.cpu, max_len=args.budget + 1024, mem=args.mem)
 row = {"name": args.name, "model": args.model, "n": args.n, "budget": args.budget, "max_calls": args.max_calls}
 os.makedirs(f"results/episodes/{args.name}", exist_ok=True)
 t = time.time()

@@ -29,12 +29,13 @@ p.add_argument("--min-calls", type=int, default=0)  # SFT data: keep only correc
 p.add_argument("--sample-system", default="plain", choices=["plain", "multi"])  # system prompt while sampling; SFT rows always get the plain one
 p.add_argument("--no-sft", action="store_true")  # pass rates only
 p.add_argument("--backend", default="vllm")
+p.add_argument("--mem", type=float, default=0.6)  # vLLM GPU memory share (a larger teacher needs ~0.9)
 p.add_argument("--cpu", action="store_true")
 p.add_argument("--seed", type=int, default=123)
 args = p.parse_args()
 
 os.makedirs(args.out, exist_ok=True)
-be, rd = load(args.model, args.backend, args.cpu, max_len=args.budget + 1024)
+be, rd = load(args.model, args.backend, args.cpu, max_len=args.budget + 1024, mem=args.mem)
 qs = with_prompt(read_jsonl("data/train.jsonl")[args.skip:args.skip + args.n])
 if args.sample_system == "multi":
     for q in qs:
