@@ -1,6 +1,8 @@
 # RFT then GRPO for a Wikipedia search agent
 
-**Result (3 seeds, Qwen3-1.7B, LoRA, one 16 GB laptop GPU):** RFT then GRPO beats RFT alone by **+1.9** exact-match points (95% CI +1.2 to +2.6) and GRPO from the untuned model by **+2.9** (+2.3 to +3.5), averaged over NQ, HotpotQA, 2WikiMultiHopQA, MuSiQue and Bamboogle. Both differences hold in every seed. But the best agent only **ties plain RAG** (+0.1, CI −1.2 to +1.3), and no arm learned to search more than once per question.
+**Result (3 seeds, Qwen3-1.7B, LoRA, one 16 GB laptop GPU):** RFT then GRPO beats RFT alone by **+1.9** exact-match points (95% CI +1.2 to +2.6) and GRPO from the untuned model by **+2.9** (+2.3 to +3.5), averaged over NQ, HotpotQA, 2WikiMultiHopQA, MuSiQue and Bamboogle. Both differences hold in every seed. But that agent only **ties plain RAG** (+0.1, CI −1.2 to +1.3), and it never learned to search more than once per question.
+
+**Follow-up arm, multi-search RFT then GRPO:** RFT data restricted to correct episodes with 2+ searches teaches the model to search about twice per question. GRPO on top reaches **19.0 ± 0.1**, the best arm, but its lead over the first RFT then GRPO (+0.6, CI −0.2 to +1.4) and over RAG (+0.7, CI −0.6 to +2.0) is not significant. It trades single-hop NQ (−1.6) for 2Wiki (+2.1) and MuSiQue (+1.1).
 
 The question, the arms and the pass rule below were written before the runs; the results section was added after them, unchanged in its criteria.
 
@@ -105,9 +107,38 @@ Per benchmark, the gains over RFT are clear on NQ (+2.2), HotpotQA (+3.6) and 2W
 - The index is a compressed copy of Search-R1's: its top 3 agree with the flat index on 97.3% of passages (measured on 500 NQ questions).
 - Against Search-R1's Qwen2.5-3B instruct model (34.1 / 32.4 / 31.9 / 10.3 / 26.4), our 1.7B agent is ahead on NQ and well behind on the multi-hop sets, again because it never searches twice.
 
-### What would test the multi-hop gap next
+## Follow-up: teaching a second search
 
-An arm whose RFT data keeps only correct episodes with two or more searches on multi-hop questions (or a reward that does not punish an extra search), to see whether GRPO can then build on a second hop.
+The three arms above never search twice. This arm tests whether RFT data that contains second searches fixes that.
+
+- **Data.** Qwen3-1.7B answers 12,000 training questions (the 6,000 RFT questions plus 6,000 fresh ones) 8 times each under a system prompt that asks for several searches (`SYSTEM_MULTI` in `src/env.py`). Correct episodes with 2 or more searches are kept (at most 2 per question; 2,545 episodes) and saved under the **plain** prompt, so the fine-tuned model must search twice unprompted.
+- **Training.** Same RFT and GRPO recipes and seeds as above (`scripts/run_multi.sh`).
+
+| | NQ | HotpotQA | 2Wiki | MuSiQue | Bamboogle | **avg** | searches |
+|---|---|---|---|---|---|---|---|
+| RFT | 34.4 ± 0.2 | 21.1 ± 0.4 | 17.9 ± 0.9 | 3.1 ± 0.2 | 6.1 ± 0.5 | 16.5 ± 0.4 | 1.0-1.2 |
+| RFT then GRPO | 36.5 ± 0.4 | 24.7 ± 0.4 | 20.1 ± 1.6 | 3.6 ± 0.0 | 7.2 ± 0.8 | 18.4 ± 0.3 | 1.0-1.1 |
+| Multi-search RFT | 31.8 ± 0.2 | 21.3 ± 0.4 | 19.6 ± 0.6 | 3.5 ± 0.1 | 6.7 ± 0.9 | 16.6 ± 0.3 | 2.0-2.2 |
+| **Multi-search RFT then GRPO** | 34.9 ± 0.3 | **24.8 ± 0.3** | **22.2 ± 0.7** | **4.7 ± 0.2** | **8.3 ± 0.5** | **19.0 ± 0.1** | 2.0-2.2 |
+
+| Pair | avg diff | 95% CI |
+|---|---|---|
+| Multi-search RFT then GRPO vs multi-search RFT | +2.4 | [+1.8, +3.1] |
+| Multi-search RFT then GRPO vs RFT then GRPO | +0.6 | [−0.2, +1.4] |
+| Multi-search RFT vs RFT | +0.1 | [−0.8, +1.0] |
+| Multi-search RFT then GRPO vs RAG | +0.7 | [−0.6, +2.0] |
+
+What it shows:
+
+- **The behaviour transfers.** The fine-tuned model searches 2.0-2.2 times per question without being asked, and the share of episodes whose passages contain a gold answer rises (HotpotQA 34% → 44%, 2Wiki 24% → 32%, after GRPO).
+- **GRPO again adds about 2 points on top of RFT** (+2.4 here, +1.9 before), in every seed.
+- **The second search pays on multi-hop sets and costs on NQ.** Against the first RFT then GRPO it gains on 2Wiki (+2.1, CI +0.1 to +4.2) and MuSiQue (+1.1, CI +0.2 to +2.0) and loses on single-hop NQ (−1.6, CI −3.4 to +0.1). Averaged, the difference is not significant.
+- **The model does not yet use the second search well.** While sampling the data, episodes with 2 searches were not more accurate than episodes with 1 (0.21 vs 0.24). Twice the tokens per episode (about 1,050 vs 520) bought a small, uneven gain.
+- **Cost:** about 4.5 GPU-hours per seed against 3.3, because episodes are twice as long.
+
+### A stronger teacher (stopped at its gate)
+
+A planned arm would fine-tune on correct multi-search episodes written by Qwen3-8B (`scripts/run_teacher.sh`). A 500-question check ran first: Qwen3-8B is far more accurate (43.1% vs 22.5% for the student under the same prompt), but its 2+ search episodes were less accurate than its 1-search ones (39.7% vs 50.1%). The gate required the opposite, so the arm stopped. That comparison is confounded (harder questions draw more searches), so it does not show that a second search hurts; it shows that this check cannot confirm the teacher's second searches help. Details in [`results/RESULTS_multi.md`](results/RESULTS_multi.md).
 
 ## Reproduce
 
@@ -137,7 +168,8 @@ Time on a laptop RTX 4090 (16 GB): index build about 50 min on CPU; one seed of 
 | `src/eval.py`, `src/baselines.py` | exact match per benchmark; per-question outcomes for paired tests |
 | `src/stats.py`, `src/paired.py` | results table, paired bootstrap and McNemar tests |
 | `src/index_check.py` | index agreement with exact search over a grid of nprobe / efSearch / candidates |
-| `results/` | `RESULTS.md` (tables and tests), `evals.jsonl` (every eval row), `grpo_training.md` (training diagnostics, index agreement) |
+| `results/` | `RESULTS.md` (tables and tests), `RESULTS_multi.md` (with the multi-search arm and the teacher check), `evals.jsonl` (every eval row), `grpo_training.md` (training diagnostics, index agreement) |
+| `scripts/run_multi.sh`, `scripts/run_teacher.sh` | the multi-search arm; the teacher arm with its gate |
 
 ## License
 
