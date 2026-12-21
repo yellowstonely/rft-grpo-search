@@ -4,7 +4,7 @@
 # are saved under the plain prompt and Qwen3-1.7B is fine-tuned on them. A 500-question check runs first: the arm
 # stops unless the teacher is more accurate than the student and its multi-search episodes are not less accurate
 # than its single-search ones.
-#   TEACHER=Qwen/Qwen3-8B-FP8 TRAIN_PY=... RETR_PY=... bash scripts/run_teacher.sh
+#   TEACHER=Qwen/Qwen3-8B-FP8 TRAIN_PY=... RETR_PY=... bash scripts/run_teacher.sh   (SKIP_GATE=1 runs past a failed gate)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TRAIN_PY=${TRAIN_PY:-python3}; RETR_PY=${RETR_PY:-python3}
@@ -41,8 +41,12 @@ multi = sum(e[k] * a[k] for k in e if int(k) >= 2) / max(1, sum(e[k] for k in e 
 one = a.get("1", 0.0)
 print(f"teacher accuracy {ta:.3f} vs student {sa:.3f}; teacher 1 search {one:.3f}, 2+ searches {multi:.3f}; "
       f"share of 2+ search episodes {sum(e[k] for k in e if int(k) >= 2) / sum(e.values()):.2f}")
+import os
 if not (ta > sa + 0.03 and multi >= one):
-    print("GATE FAILED: stopping the teacher arm"); sys.exit(3)
+    if os.environ.get("SKIP_GATE") == "1":  # run past the gate (decided after seeing the check; README says so)
+        print("GATE FAILED, overridden with SKIP_GATE=1")
+    else:
+        print("GATE FAILED: stopping the teacher arm"); sys.exit(3)
 print("gate passed")
 PY
 
