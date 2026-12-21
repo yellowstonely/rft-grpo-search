@@ -47,7 +47,8 @@ if not (ta > sa + 0.03 and multi >= one):
         print("GATE FAILED, overridden with SKIP_GATE=1")
     else:
         print("GATE FAILED: stopping the teacher arm"); sys.exit(3)
-print("gate passed")
+else:
+    print("gate passed")
 PY
 
 stage teacher_data gpu src/rft_sample.py --model "$TEACHER" --out runs/teacher_data --n "$N_RFT" --k 4 \
